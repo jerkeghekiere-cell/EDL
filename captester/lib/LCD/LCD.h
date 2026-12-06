@@ -6,7 +6,7 @@
 
 class LCD{
     public:
-        LCD(uint8_t mcpResetPin=-1, uint8_t mcpAddress=0x20);
+        LCD(uint8_t mcpResetPin=-1, uint8_t mcpAddress=0x27);//0x20 naar 0x27, omdat de MCP23017 op het breadboard een ander adres heeft dan de standaard 0x20
         ~LCD();
 
         void begin();

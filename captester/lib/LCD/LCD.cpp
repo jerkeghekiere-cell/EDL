@@ -1,9 +1,10 @@
 #include "LCD.h"
 
+#define E_PIN           8//update E_PIN to 8, because the MCP23017 is connected to the LCD via I2C and not directly to the Arduino, so the E_PIN can be any pin on the MCP23017
 #define RnW_PIN         9
 #define RS_PIN          10
 #define BACKLIGHT_PIN   11
-#define E_PIN           12
+
 
 #define CMD_CLEAR       0x01
 #define CMD_HOME        0x02
@@ -43,7 +44,7 @@ void LCD::begin(){
     for(uint8_t i=0; i<16; i++){
         this->_mcp.pinMode(i, OUTPUT);
     }
-
+    
     this->functionSet();
     this->cursorOrDisplayShift();
     this->displayControl();
@@ -135,7 +136,8 @@ void LCD::command(uint8_t cmd){
     this->_mcp.writeGPIOA(cmd);
     this->E();
     this->E(false);
-    if((cmd | 0x01) == (CMD_HOME | 0x01)) delay(1);
+    if(cmd == CMD_CLEAR || cmd == CMD_HOME) delay(2);
+    else delayMicroseconds(50);
 }
 
 void LCD::data(uint8_t c){
@@ -144,4 +146,5 @@ void LCD::data(uint8_t c){
     this->_mcp.writeGPIOA(c);
     this->E();
     this->E(false);
+    delayMicroseconds(50);
 }

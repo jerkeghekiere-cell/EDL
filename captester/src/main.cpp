@@ -1,6 +1,17 @@
 #include <Arduino.h>
 #include <LCD.h>
 
+// Resistor waarden:
+// Ra1: 22K
+// Ra2: 220
+
+// Rb1:39k
+// Rb2:394 
+
+// deltaC1: 57.72E-12 + 144.3E-9 T
+// deltaC1: 5.772E-9 + 14.431E-6 T 
+
+
 #define USER_LED_PIN  9 
 
 #define SW2_PIN       4
@@ -11,10 +22,16 @@
 
 #define MCP_RESET_PIN 8
 
+const float DC_NF_A = 58.72e-12f;   // nF-bereik//NOG AAN TE PASSEN NAAR DE JUISTE WAARDEN
+const float DC_NF_B = 88.023e-9f;
+const float DC_UF_A = 58.72e-12f;   // µF-bereik
+const float DC_UF_B = 880.23e-12f;
+
 LCD lcd(MCP_RESET_PIN);
 
-unsigned long prevOscInt = 0;
-unsigned long oscPeriod;
+//update volatile toegevoegd! -> nodig voor in int te werken, anders wordt de waarde van prevOscInt niet correct bijgehouden in de ISR
+volatile unsigned long prevOscInt = 0;
+volatile unsigned long oscPeriod;
 
 typedef enum ranges{
   range_nF,
@@ -32,23 +49,25 @@ unsigned long prevUpdate;
 int startupCounter = 10;
 
 // set oscillator range
-void setRange(Range_t r){
+void setRange(Range_t r){//update: Switched Low with High
+  //High -> RA1 + RB1 -> 100kohm higher value to get to nano-range
+  //Low -> RA2 + RB2 -> 1kohm lower value to get to micro-range
   range = r;
   switch (range){
     case noCap:{
-      digitalWrite(RANGE_SEL_PIN, LOW);
+      digitalWrite(RANGE_SEL_PIN, HIGH);//LOW -> HIGH
     } break;
 
     case range_nF:{
-      digitalWrite(RANGE_SEL_PIN, LOW);
+      digitalWrite(RANGE_SEL_PIN, HIGH);
     } break;
 
     case range_uF:{
-      digitalWrite(RANGE_SEL_PIN, HIGH);
+      digitalWrite(RANGE_SEL_PIN, LOW);//HIGH -> LOW
     } break;
     
     case outOfRange:{
-      digitalWrite(RANGE_SEL_PIN, HIGH);
+      digitalWrite(RANGE_SEL_PIN, LOW);
     } break;
 
     default:{
@@ -60,16 +79,19 @@ void setRange(Range_t r){
 float compute_c(){
   Serial.println(oscPeriod);
   float c = 1.443*oscPeriod;
-
-  if(range == range_uF){
+  //update: added range == outOfRange to the if statement, because both range_uF and outOfRange where cause RANGE_SEL_PIN to be set HIGH, so the same value of R1 + 2R2 is used.
+  if(range == range_uF || range == outOfRange){
     c /= 1000;
+    //c = 1.443*T/(RA2 + 2*RB2) = 1.443*T[us] / 1k [ohm] = 1.443*T/1000 [uF]
   }
   else{
     c /= 100;
+    //c = 1.443*T/(RA1 + 2*RB1) = 1.443 * T[us] / 100 [kOhm] = 1.443*T/100 [nF]
   }
 
   if(autoRange){
     switch (range){
+
       case noCap:{
         if(c > 1) setRange(range_nF);
       }
@@ -158,7 +180,7 @@ void serialPrintC(float c){
 void osc_int(void){
   noInterrupts();
   EIFR = bit(INTF0);     //clear interrupt flag
-  unsigned long now = micros();
+  unsigned long now = micros();//update: Micros is not fast enough! -> TODO
   oscPeriod = (unsigned long) now - prevOscInt;
   prevOscInt = now;
   if(oscPeriod<20){
@@ -187,7 +209,8 @@ void setup() {
   // oscillator setup
   prevOscInt = micros();
   pinMode(OSC_IN_PIN, INPUT);
-  attachInterrupt(digitalPinToInterrupt(OSC_IN_PIN), &osc_int, RISING);
+//update verwijderd attachInterrupt(digitalPinToInterrupt(OSC_IN_PIN), &osc_int, RISING);
+
 
   pinMode(RANGE_SEL_PIN, OUTPUT);
   setRange(range_uF);
@@ -195,6 +218,7 @@ void setup() {
   pinMode(SW2_PIN, INPUT);
 
   lcd.write("Starting ", 0, 0);
+
   prevUpdate = millis();      
 
   compute_c();
@@ -227,17 +251,45 @@ void loop() {
     float c = compute_c();
     serialPrintC(c);
 
-    char msg[16];
-    uint16_t val1 = floor(c);
-    uint16_t val2 = ((uint16_t)floor(c*10)) % 10;
-    if(range == range_nF){
-      sprintf(msg, "%d.%d nF", val1, val2);
+    noInterrupts();
+    unsigned long p = oscPeriod;
+    interrupts();
+    float T = p * 1e-6f;                       // seconden
+
+    char num[12], dnum[12];
+    char line1[17], line2[17];
+
+    switch (range) {
+      case range_nF: {
+        float dC = (DC_NF_A + DC_NF_B * T) * 1e9f;   // naar nF
+        dtostrf(c, 1, 2, num);
+        dtostrf(dC, 1, 2, dnum);
+        snprintf(line1, sizeof(line1), "%s nF", num);
+        snprintf(line2, sizeof(line2), "[+-%s nF]", dnum);
+      } break;
+
+      case range_uF: {
+        float dC = (DC_UF_A + DC_UF_B * T) * 1e6f;   // naar µF
+        dtostrf(c, 1, 2, num);
+        dtostrf(dC, 1, 3, dnum);
+        snprintf(line1, sizeof(line1), "%s uF", num);
+        snprintf(line2, sizeof(line2), "[+-%s uF]", dnum);
+      } break;
+
+      case outOfRange:
+        snprintf(line1, sizeof(line1), "Out of range");
+        line2[0] = '\0';
+        break;
+
+      default: // noCap
+        snprintf(line1, sizeof(line1), "No cap");
+        line2[0] = '\0';
+        break;
     }
-    if(range == range_uF){
-      sprintf(msg, "%d.%d uF", val1, val2);
-    }
+
     lcd.clear();
-    lcd.write(msg, 0, 0);
+    lcd.write(line1, 0, 0);
+    if (line2[0]) lcd.write(line2, 1, 0);
   }
 
   // oscillator interrupts turned of because when no cap is present, osc freq. is to high
