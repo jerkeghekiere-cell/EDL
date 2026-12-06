@@ -22,7 +22,7 @@
 
 #define MCP_RESET_PIN 8
 
-const float DC_NF_A = 58.72e-12f;   // nF-bereik//NOG AAN TE PASSEN NAAR DE JUISTE WAARDEN
+const float DC_NF_A = 58.72e-12f;   // nF-bereik
 const float DC_NF_B = 88.023e-9f;
 const float DC_UF_A = 58.72e-12f;   // µF-bereik
 const float DC_UF_B = 880.23e-12f;
@@ -180,7 +180,7 @@ void serialPrintC(float c){
 void osc_int(void){
   noInterrupts();
   EIFR = bit(INTF0);     //clear interrupt flag
-  unsigned long now = micros();//update: Micros is not fast enough! -> TODO
+  unsigned long now = micros();//update: Micros might not be fast enuough!
   oscPeriod = (unsigned long) now - prevOscInt;
   prevOscInt = now;
   if(oscPeriod<20){

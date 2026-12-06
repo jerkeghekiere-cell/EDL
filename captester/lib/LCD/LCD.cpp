@@ -136,8 +136,6 @@ void LCD::command(uint8_t cmd){
     this->_mcp.writeGPIOA(cmd);
     this->E();
     this->E(false);
-    if(cmd == CMD_CLEAR || cmd == CMD_HOME) delay(2);
-    else delayMicroseconds(50);
 }
 
 void LCD::data(uint8_t c){
